@@ -1,7 +1,9 @@
 package io.github.resilience4j.spring6.retry.configure;
 
+import io.github.resilience4j.common.retry.monitoring.RetryConfigDiagnostics;
 import io.github.resilience4j.retry.Retry;
 import io.github.resilience4j.retry.RetryConfig;
+import io.github.resilience4j.core.ConfigurationNotFoundException;
 import io.github.resilience4j.retry.RetryRegistry;
 import io.github.resilience4j.spring6.TestDummyService;
 import org.junit.jupiter.api.AfterEach;
@@ -15,8 +17,12 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import static io.github.resilience4j.spring6.TestDummyService.BACKEND;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @ExtendWith(SpringExtension.class)
 @SpringBootTest(properties = {
@@ -50,6 +56,9 @@ class RetryInitializationInAspectTest {
     @Autowired
     RetryRegistry registry;
 
+    @Autowired
+    RetryConfigurationProperties retryConfigurationProperties;
+
     @BeforeEach
     void setUp() {
         // ensure no retries are initialized
@@ -74,6 +83,12 @@ class RetryInitializationInAspectTest {
         assertThat(registry.getAllRetries()).hasSize(1).first()
                 .matches(retry ->  retry.getName().equals("foo"))
                 .matches(timeLimiter -> timeLimiter.getRetryConfig() == registry.getDefaultConfig());
+
+        // the silent fallback to the default config is also counted, so it can be alerted on
+        List<RetryConfigDiagnostics.Entry> entries = new ArrayList<>();
+        retryConfigurationProperties.diagnostics().addListener(entries::add);
+        assertThat(entries).filteredOn(entry -> entry.kind() == RetryConfigDiagnostics.Kind.UNCONFIGURED)
+                .extracting(RetryConfigDiagnostics.Entry::name).contains("foo");
     }
 
     @Test
@@ -83,5 +98,17 @@ class RetryInitializationInAspectTest {
         assertThat(registry.getAllRetries()).hasSize(1).first()
                 .matches(retry ->  retry.getName().equals("foo"))
                 .matches(timeLimiter -> timeLimiter.getRetryConfig() == registry.getConfiguration(BACKEND).orElse(null));
+    }
+
+    @Test
+    void testStrictRejectsRetryWithoutConfiguration() {
+        retryConfigurationProperties.setStrict(true);
+        try {
+            assertThatThrownBy(() -> testDummyService.spelSyncNoCfg("foo"))
+                .isInstanceOf(ConfigurationNotFoundException.class);
+            assertThat(registry.getAllRetries()).isEmpty();
+        } finally {
+            retryConfigurationProperties.setStrict(false);
+        }
     }
 }

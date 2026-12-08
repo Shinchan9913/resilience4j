@@ -5,6 +5,7 @@ import static java.util.Objects.requireNonNull;
 public class RetryMetricNames {
 
     public static final String DEFAULT_RETRY_CALLS = "resilience4j.retry.calls";
+    public static final String DEFAULT_RETRY_CONFIG_MAX_ATTEMPTS = "resilience4j.retry.config.max.attempts";
 
     /**
      * Returns a builder for creating custom metric names. Note that names have default values,
@@ -26,6 +27,7 @@ public class RetryMetricNames {
     }
 
     private String callsMetricName = DEFAULT_RETRY_CALLS;
+    private String configMaxAttemptsMetricName = DEFAULT_RETRY_CONFIG_MAX_ATTEMPTS;
 
     protected RetryMetricNames() {
     }
@@ -37,6 +39,16 @@ public class RetryMetricNames {
      */
     public String getCallsMetricName() {
         return callsMetricName;
+    }
+
+    /**
+     * Returns the metric name for the configured max attempts, defaults to
+     * {@value DEFAULT_RETRY_CONFIG_MAX_ATTEMPTS}.
+     *
+     * @return The metric name for the configured max attempts.
+     */
+    public String getConfigMaxAttemptsMetricName() {
+        return configMaxAttemptsMetricName;
     }
 
     /**
@@ -55,6 +67,17 @@ public class RetryMetricNames {
          */
         public Builder callsMetricName(String callsMetricName) {
             retryMetricNames.callsMetricName = requireNonNull(callsMetricName);
+            return this;
+        }
+
+        /**
+         * Overrides the default value of the configured max attempts metric name.
+         *
+         * @param configMaxAttemptsMetricName The metric name for the configured max attempts.
+         * @return The builder.
+         */
+        public Builder configMaxAttemptsMetricName(String configMaxAttemptsMetricName) {
+            retryMetricNames.configMaxAttemptsMetricName = requireNonNull(configMaxAttemptsMetricName);
             return this;
         }
 

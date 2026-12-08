@@ -20,6 +20,7 @@ import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import io.github.resilience4j.common.retry.monitoring.endpoint.RetryEndpointResponse;
 import io.github.resilience4j.common.retry.monitoring.endpoint.RetryEventsEndpointResponse;
 import io.github.resilience4j.retry.Retry;
+import io.micrometer.core.instrument.MeterRegistry;
 import io.github.resilience4j.retry.RetryRegistry;
 import io.github.resilience4j.spring6.retry.configure.RetryAspect;
 import io.github.resilience4j.springboot3.circuitbreaker.IgnoredException;
@@ -55,6 +56,9 @@ class RetryAutoConfigurationTest {
     RetryProperties retryProperties;
     @Autowired
     RetryAspect retryAspect;
+
+    @Autowired
+    MeterRegistry meterRegistry;
     @Autowired
     RetryDummyService retryDummyService;
     @Autowired
@@ -189,5 +193,18 @@ class RetryAutoConfigurationTest {
 
     private RetryEventsEndpointResponse retryEvents(String s) {
         return restTemplate.getForEntity(s, RetryEventsEndpointResponse.class).getBody();
+    }
+
+    /**
+     * The diagnostics binder is a plain MeterBinder bean, so this verifies Spring Boot really binds
+     * it to the application's MeterRegistry, and that the max attempts gauge is registered.
+     */
+    @Test
+    void testRetryDiagnosticsAreExposedAsMetrics() {
+        retryProperties.diagnostics().unconfigured("typo-in-retry-name");
+
+        assertThat(meterRegistry.get("resilience4j.retry.unconfigured")
+            .tag("name", "typo-in-retry-name").functionCounter().count()).isEqualTo(1);
+        assertThat(meterRegistry.find("resilience4j.retry.config.max.attempts").gauges()).isNotEmpty();
     }
 }

@@ -18,6 +18,7 @@ package io.github.resilience4j.micrometer.tagged;
 
 import io.github.resilience4j.retry.Retry;
 import io.micrometer.core.instrument.FunctionCounter;
+import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.Meter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Tag;
@@ -74,6 +75,15 @@ abstract class AbstractRetryMetrics extends AbstractMetrics {
             .tag(TagNames.KIND, "failed_with_retry")
             .tags(customTags)
             .register(meterRegistry).getId());
+        // The effective value after base configs and customizers, so a retry that silently fell
+        // back to the default configuration shows up here as the default max attempts.
+        idSet.add(Gauge.builder(names.getConfigMaxAttemptsMetricName(), retry,
+            rt -> rt.getRetryConfig().getMaxAttempts())
+            .description("The configured maximum number of attempts, including the initial call")
+            .tag(TagNames.NAME, retry.getName())
+            .tags(customTags)
+            .register(meterRegistry).getId());
+
         meterIdMap.put(retry.getName(), idSet);
     }
 

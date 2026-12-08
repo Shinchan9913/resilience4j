@@ -15,6 +15,7 @@
  */
 package io.github.resilience4j.spring6.retry.configure;
 
+import io.github.resilience4j.core.ConfigurationNotFoundException;
 import io.github.resilience4j.core.ContextAwareScheduledThreadPoolExecutor;
 import io.github.resilience4j.core.functions.CheckedSupplier;
 import io.github.resilience4j.core.lang.Nullable;
@@ -142,6 +143,14 @@ public class RetryAspect implements Ordered, AutoCloseable {
      */
     private io.github.resilience4j.retry.Retry getOrCreateRetry(String methodName, String backend, String configKey) {
         RetryConfig config = retryRegistry.getConfiguration(configKey).orElseGet(retryRegistry::getDefaultConfig);
+        if (retryRegistry.find(backend).isEmpty() && retryRegistry.getConfiguration(configKey).isEmpty()) {
+            retryConfigurationProperties.diagnostics().unconfigured(backend);
+            if (retryConfigurationProperties.isStrict()) {
+                throw new ConfigurationNotFoundException(configKey);
+            }
+            logger.warn("No retry instance or configuration '{}' found for method '{}', using the default retry configuration",
+                configKey, methodName);
+        }
         var retry = retryRegistry.retry(backend, config);
 
         if (logger.isDebugEnabled()) {

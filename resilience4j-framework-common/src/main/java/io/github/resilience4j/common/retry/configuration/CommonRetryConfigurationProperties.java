@@ -17,15 +17,23 @@ package io.github.resilience4j.common.retry.configuration;
 
 import io.github.resilience4j.common.CommonProperties;
 import io.github.resilience4j.common.CompositeCustomizer;
+import io.github.resilience4j.common.retry.monitoring.RetryConfigDiagnostics;
+import io.github.resilience4j.common.retry.monitoring.RetryConfigDiagnostics.Problem;
 import io.github.resilience4j.common.utils.ConfigUtils;
 import io.github.resilience4j.core.*;
 import io.github.resilience4j.core.lang.Nullable;
 import io.github.resilience4j.retry.RetryConfig;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
 import java.util.function.Predicate;
 
@@ -37,9 +45,39 @@ import static io.github.resilience4j.retry.RetryConfig.from;
  */
 public class CommonRetryConfigurationProperties extends CommonProperties {
 
+    private static final Logger LOG = LoggerFactory.getLogger(CommonRetryConfigurationProperties.class);
     private static final String DEFAULT = "default";
     private final Map<String, InstanceProperties> instances = new HashMap<>();
     private Map<String, InstanceProperties> configs = new HashMap<>();
+    private final Set<String> reportedProblems = ConcurrentHashMap.newKeySet();
+    private boolean strict = false;
+    private final RetryConfigDiagnostics diagnostics = new RetryConfigDiagnostics();
+
+    /**
+     * Counts of configuration problems and unconfigured retry names, exposed as metrics.
+     * <p>
+     * Deliberately not named {@code getDiagnostics()}: that would make it a bean property which
+     * Spring would try to bind and the actuator would try to serialize.
+     */
+    public RetryConfigDiagnostics diagnostics() {
+        return diagnostics;
+    }
+
+    /**
+     * @return true if invalid or ineffective retry configuration fails fast instead of being logged
+     */
+    public boolean isStrict() {
+        return strict;
+    }
+
+    /**
+     * @param strict if true, invalid or ineffective retry configuration throws at startup and
+     *               retry names without configuration are rejected. If false (default) they are
+     *               logged as warnings.
+     */
+    public void setStrict(boolean strict) {
+        this.strict = strict;
+    }
 
     /**
      * @param backend backend name
@@ -106,7 +144,51 @@ public class CommonRetryConfigurationProperties extends CommonProperties {
             }
             baseConfig = createRetryConfig(configs.get(DEFAULT), compositeRetryCustomizer, DEFAULT);
         }
+        validate(instanceName, instanceProperties);
         return buildConfig(baseConfig != null ? from(baseConfig) : custom(), instanceProperties, compositeRetryCustomizer, instanceName);
+    }
+
+    /**
+     * Reports settings that would be silently ignored when building the {@link RetryConfig}. Must
+     * be called after the base configuration has been merged into the properties.
+     *
+     * @throws IllegalArgumentException if {@link #isStrict()} and a problem is found, otherwise the
+     *                                  problems are logged once as warnings
+     */
+    private void validate(String name, @Nullable InstanceProperties p) {
+        if (p == null) {
+            return;
+        }
+        List<Problem> problems = new ArrayList<>();
+        boolean exponential = Boolean.TRUE.equals(p.getEnableExponentialBackoff());
+        boolean randomized = Boolean.TRUE.equals(p.getEnableRandomizedWait());
+
+        if ((exponential || randomized) && p.getWaitDuration() == null) {
+            problems.add(Problem.BACKOFF_WITHOUT_WAIT_DURATION);
+        }
+        if (!exponential && (p.getExponentialBackoffMultiplier() != null
+            || p.getExponentialMaxWaitDuration() != null)) {
+            problems.add(Problem.ORPHAN_EXPONENTIAL_BACKOFF_SETTING);
+        }
+        if (!randomized && p.getRandomizedWaitFactor() != null) {
+            problems.add(Problem.ORPHAN_RANDOMIZED_WAIT_SETTING);
+        }
+        if (p.getIntervalBiFunction() != null && (exponential || randomized)) {
+            problems.add(Problem.INTERVAL_FUNCTION_OVERRIDES_BACKOFF);
+        }
+
+        for (Problem problem : problems) {
+            String message = "Retry '" + name + "': " + problem.description();
+            if (strict) {
+                throw new IllegalArgumentException(message);
+            }
+            // base configs are validated again for every instance that uses them, so only the
+            // first occurrence is logged and counted
+            if (reportedProblems.add(message)) {
+                LOG.warn(message);
+                diagnostics.problem(name, problem);
+            }
+        }
     }
 
     /**

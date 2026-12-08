@@ -15,6 +15,7 @@
  */
 package io.github.resilience4j.springboot3.retry.autoconfigure;
 
+import io.github.resilience4j.common.retry.monitoring.RetryConfigDiagnosticsMetrics;
 import io.github.resilience4j.micrometer.tagged.TaggedRetryMetrics;
 import io.github.resilience4j.micrometer.tagged.TaggedRetryMetricsPublisher;
 import io.github.resilience4j.retry.Retry;
@@ -52,6 +53,17 @@ public class RetryMetricsAutoConfiguration {
     @ConditionalOnMissingBean
     public TaggedRetryMetricsPublisher taggedRetryMetricsPublisher(MeterRegistry meterRegistry) {
         return new TaggedRetryMetricsPublisher(meterRegistry);
+    }
+
+    /**
+     * Publishes retry configuration problems and unconfigured retry names as counters. Spring Boot
+     * binds every {@link io.micrometer.core.instrument.binder.MeterBinder} bean to the meter
+     * registries, so no {@code MeterRegistry} is needed here.
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public RetryConfigDiagnosticsMetrics retryConfigDiagnosticsMetrics(RetryProperties retryProperties) {
+        return new RetryConfigDiagnosticsMetrics(retryProperties.diagnostics());
     }
 
 }

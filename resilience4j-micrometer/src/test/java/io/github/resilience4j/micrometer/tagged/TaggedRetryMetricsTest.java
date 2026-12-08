@@ -58,11 +58,11 @@ class TaggedRetryMetricsTest {
         Retry newRetry = retryRegistry.retry("backendB");
 
         assertThat(taggedRetryMetrics.meterIdMap).containsKeys("backendA", "backendB");
-        assertThat(taggedRetryMetrics.meterIdMap.get("backendA")).hasSize(4);
-        assertThat(taggedRetryMetrics.meterIdMap.get("backendB")).hasSize(4);
+        assertThat(taggedRetryMetrics.meterIdMap.get("backendA")).hasSize(5);
+        assertThat(taggedRetryMetrics.meterIdMap.get("backendB")).hasSize(5);
 
         List<Meter> meters = meterRegistry.getMeters();
-        assertThat(meters).hasSize(8);
+        assertThat(meters).hasSize(10);
 
         Collection<FunctionCounter> counters = meterRegistry.get(DEFAULT_RETRY_CALLS)
             .functionCounters();
@@ -78,10 +78,10 @@ class TaggedRetryMetricsTest {
     void shouldAddCustomTags() {
         retryRegistry.retry("backendF", Map.of("key1", "value1"));
         assertThat(taggedRetryMetrics.meterIdMap).containsKeys("backendA", "backendF");
-        assertThat(taggedRetryMetrics.meterIdMap.get("backendA")).hasSize(4);
-        assertThat(taggedRetryMetrics.meterIdMap.get("backendF")).hasSize(4);
+        assertThat(taggedRetryMetrics.meterIdMap.get("backendA")).hasSize(5);
+        assertThat(taggedRetryMetrics.meterIdMap.get("backendF")).hasSize(5);
         List<Meter> meters = meterRegistry.getMeters();
-        assertThat(meters).hasSize(8);
+        assertThat(meters).hasSize(10);
         assertThat(meterRegistry.get(DEFAULT_RETRY_CALLS).tag("key1", "value1")).isNotNull();
 
     }
@@ -89,7 +89,7 @@ class TaggedRetryMetricsTest {
     @Test
     void shouldRemovedMetricsForRemovedRetry() {
         List<Meter> meters = meterRegistry.getMeters();
-        assertThat(meters).hasSize(4);
+        assertThat(meters).hasSize(5);
 
         assertThat(taggedRetryMetrics.meterIdMap).containsKeys("backendA");
         retryRegistry.remove("backendA");
@@ -178,6 +178,7 @@ class TaggedRetryMetricsTest {
         TaggedRetryMetrics.ofRetryRegistry(
             RetryMetricNames.custom()
                 .callsMetricName("custom_calls")
+                .configMaxAttemptsMetricName("custom_max_attempts")
                 .build(),
             retryRegistry
         ).bindTo(meterRegistry);
@@ -188,6 +189,18 @@ class TaggedRetryMetricsTest {
             .map(Meter.Id::getName)
             .collect(Collectors.toSet());
 
-        assertThat(metricNames).hasSameElementsAs(Collections.singletonList("custom_calls"));
+        assertThat(metricNames).hasSameElementsAs(List.of("custom_calls", "custom_max_attempts"));
+    }
+
+    @Test
+    void shouldExposeEffectiveMaxAttemptsAsGauge() {
+        retryRegistry.retry("backendG", RetryConfig.custom().maxAttempts(7).build());
+
+        assertThat(meterRegistry.get(RetryMetricNames.DEFAULT_RETRY_CONFIG_MAX_ATTEMPTS)
+            .tag("name", "backendG").gauge().value()).isEqualTo(7);
+        // backendA was created with the registry default
+        assertThat(meterRegistry.get(RetryMetricNames.DEFAULT_RETRY_CONFIG_MAX_ATTEMPTS)
+            .tag("name", "backendA").gauge().value())
+            .isEqualTo(RetryConfig.ofDefaults().getMaxAttempts());
     }
 }
